@@ -167,9 +167,9 @@ export const affiliations: Affiliation[] = [
   },
   {
     orgId: 'tsinghua-sigs',
-    role: 'School of Data and Information · Research Assistant',
+    role: 'Institute of Data and Information (iDI) · Research Assistant',
     detail:
-      'Research Assistant at the School of Data and Information, Tsinghua Shenzhen International Graduate School, on spatiotemporal multimodal decision agents and long-video reasoning.',
+      'Research Assistant at the Institute of Data and Information (iDI), Tsinghua Shenzhen International Graduate School, on spatiotemporal multimodal decision agents and long-video reasoning.',
     period: '2024 – 25',
     href: '/experience#tsinghua-sigs',
     cta: 'Research',
