@@ -65,10 +65,6 @@ export function AboutPageClient() {
               {profile.pronunciation}
               <br />
               {location}
-              <br />
-              <span className="text-fg-faint">
-                {pick(ui.about.photoCredit)}
-              </span>
             </figcaption>
           </figure>
 

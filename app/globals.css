@@ -12,7 +12,7 @@
   --fg-faint: 163 163 163;
   --hairline: 229 229 229;
   /* One accent, used sparingly: links, awards, and the active page. A deep
-     green picked up from the doors in the portrait. To change it site-wide,
+     green. To change it site-wide,
      edit these two lines and the pair in the dark theme below. */
   --accent: 15 110 86;
   --accent-fg: 255 255 255;

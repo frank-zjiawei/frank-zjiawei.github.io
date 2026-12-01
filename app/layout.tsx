@@ -51,7 +51,7 @@ export const metadata: Metadata = {
     title: 'Jiawei Zhang — AI in Education · Learning Analytics',
     description: profile.metaDescription,
     type: 'website',
-    images: [{ url: '/images/portrait.jpg', width: 1492, height: 1400 }],
+    images: [{ url: '/images/portrait.jpg', width: 1024, height: 1021 }],
   },
   twitter: {
     card: 'summary_large_image',

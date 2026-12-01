@@ -33,8 +33,8 @@ export const ui = {
     scholar: { en: 'Google Scholar', zh: 'Google Scholar' },
     email: { en: 'Email', zh: '邮箱' },
     portraitAlt: {
-      en: 'Jiawei Zhang standing in front of green doors',
-      zh: '张家炜站在绿色门前',
+      en: 'Portrait of Jiawei Zhang',
+      zh: '张家炜的照片',
     },
   },
   affiliations: {
@@ -99,7 +99,6 @@ export const ui = {
       zh: '拳击是我一周里与幻灯片无关的部分，也让研究保持诚实。',
     },
     interestsCta: { en: 'Interests · Boxing →', zh: '兴趣 · 拳击 →' },
-    photoCredit: { en: 'Photo: Evgenia Eliseeva', zh: '摄影：Evgenia Eliseeva' },
   },
   footer: {
     email: { en: 'Email', zh: '邮箱' },
