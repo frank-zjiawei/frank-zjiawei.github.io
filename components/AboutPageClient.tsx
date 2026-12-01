@@ -56,7 +56,7 @@ export function AboutPageClient() {
                 alt={pick(ui.hero.portraitAlt)}
                 fill
                 sizes="260px"
-                className="object-cover object-[52%_50%]"
+                className="object-cover object-[35%_50%]"
                 priority
               />
             </div>

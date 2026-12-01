@@ -133,7 +133,7 @@ export function Hero() {
               alt={pick(ui.hero.portraitAlt)}
               fill
               sizes="(min-width: 768px) 280px, 260px"
-              className="object-cover object-[52%_50%]"
+              className="object-cover object-[35%_50%]"
               priority
             />
           </div>
