@@ -98,23 +98,23 @@ function send(path: string, title: string) {
   const body = JSON.stringify(payload);
   const url = `${ENDPOINT.replace(/\/$/, '')}/v1/event`;
 
-  try {
-    if (navigator.sendBeacon) {
-      const blob = new Blob([body], { type: 'application/json' });
-      if (navigator.sendBeacon(url, blob)) return;
-    }
-  } catch {
-    // fall through to fetch
-  }
-
+  // Prefer fetch: sendBeacon + application/json is cross-origin and
+  // often fails CORS silently (returns true, then drops the request).
+  // text/plain avoids a preflight when we do fall back to sendBeacon.
   fetch(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'text/plain;charset=UTF-8' },
     body,
     keepalive: true,
     mode: 'cors',
   }).catch(() => {
-    // analytics must never break the page
+    try {
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon(url, new Blob([body], { type: 'text/plain' }));
+      }
+    } catch {
+      // analytics must never break the page
+    }
   });
 }
 

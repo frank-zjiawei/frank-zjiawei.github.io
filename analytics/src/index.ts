@@ -80,7 +80,8 @@ async function handleEvent(req: Request, env: Env): Promise<Response> {
   const headers = corsHeaders(req, env);
   let body: EventBody;
   try {
-    body = (await req.json()) as EventBody;
+    const raw = await req.text();
+    body = JSON.parse(raw) as EventBody;
   } catch {
     return json({ ok: false, error: 'bad_json' }, { status: 400, headers });
   }
