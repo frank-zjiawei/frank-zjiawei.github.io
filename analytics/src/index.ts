@@ -333,6 +333,67 @@ async function summary(env: Env, days: number, who: Who) {
   const researchN = researchVisitors?.n || 0;
   const paperN = paperOpeners?.n || 0;
 
+  const pageByDay = await env.DB.prepare(
+    `SELECT date(p.ts / 1000, 'unixepoch') AS day, COUNT(*) AS count
+     FROM pageviews p
+     JOIN sessions s ON s.id = p.session_id
+     WHERE p.ts >= ? ${filter}
+     GROUP BY day
+     ORDER BY day`,
+  )
+    .bind(since)
+    .all<{ day: string; count: number }>();
+
+  const clickByDay = await env.DB.prepare(
+    `SELECT date(c.ts / 1000, 'unixepoch') AS day, COUNT(*) AS count
+     FROM clicks c
+     JOIN sessions s ON s.id = c.session_id
+     WHERE c.ts >= ? ${filter}
+     GROUP BY day
+     ORDER BY day`,
+  )
+    .bind(since)
+    .all<{ day: string; count: number }>();
+
+  const sessionByDay = await env.DB.prepare(
+    `SELECT date(s.first_seen / 1000, 'unixepoch') AS day, COUNT(*) AS count
+     FROM sessions s
+     WHERE s.first_seen >= ? ${filter}
+     GROUP BY day
+     ORDER BY day`,
+  )
+    .bind(since)
+    .all<{ day: string; count: number }>();
+
+  const countries = await env.DB.prepare(
+    `SELECT COALESCE(NULLIF(country, ''), 'Unknown') AS country, COUNT(*) AS count
+     FROM sessions s
+     WHERE last_seen >= ? ${filter.replaceAll('s.', '')}
+     GROUP BY country
+     ORDER BY count DESC
+     LIMIT 8`,
+  )
+    .bind(since)
+    .all<{ country: string; count: number }>();
+
+  const topPapers = await env.DB.prepare(
+    `SELECT COALESCE(c.label, c.href, 'paper') AS label, COUNT(*) AS count
+     FROM clicks c
+     JOIN sessions s ON s.id = c.session_id
+     WHERE c.ts >= ? ${filter} AND c.name = 'paper_open'
+     GROUP BY COALESCE(c.label, c.href, 'paper')
+     ORDER BY count DESC
+     LIMIT 8`,
+  )
+    .bind(since)
+    .all<{ label: string; count: number }>();
+
+  const timeseries = fillDailySeries(days, {
+    pageviews: pageByDay.results || [],
+    clicks: clickByDay.results || [],
+    sessions: sessionByDay.results || [],
+  });
+
   return {
     siteName: env.SITE_NAME || 'Portfolio',
     days,
@@ -345,13 +406,52 @@ async function summary(env: Env, days: number, who: Who) {
     topPaths: topPaths.results || [],
     topClicks: topClicks.results || [],
     channelRates,
+    countries: countries.results || [],
+    topPapers: topPapers.results || [],
+    timeseries,
     funnels: {
       researchVisitors: researchN,
       paperOpeners: paperN,
       researchRate: ratePct(researchN, sessionTotal),
       paperOpenRate: ratePct(paperN, researchN || sessionTotal),
+      stages: [
+        { id: 'sessions', label: 'Sessions', value: sessionTotal },
+        { id: 'research', label: 'Visited Papers', value: researchN },
+        { id: 'paper_open', label: 'Opened a paper', value: paperN },
+      ],
     },
   };
+}
+
+function fillDailySeries(
+  days: number,
+  raw: {
+    pageviews: { day: string; count: number }[];
+    clicks: { day: string; count: number }[];
+    sessions: { day: string; count: number }[];
+  },
+) {
+  const labels: string[] = [];
+  const pageviews: number[] = [];
+  const clicks: number[] = [];
+  const sessions: number[] = [];
+  const pv = new Map(raw.pageviews.map((r) => [r.day, r.count]));
+  const ck = new Map(raw.clicks.map((r) => [r.day, r.count]));
+  const ss = new Map(raw.sessions.map((r) => [r.day, r.count]));
+
+  const end = new Date();
+  end.setUTCHours(0, 0, 0, 0);
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(end);
+    d.setUTCDate(end.getUTCDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    labels.push(key.slice(5)); // MM-DD
+    pageviews.push(pv.get(key) || 0);
+    clicks.push(ck.get(key) || 0);
+    sessions.push(ss.get(key) || 0);
+  }
+
+  return { labels, pageviews, clicks, sessions };
 }
 
 type ClickRow = {
