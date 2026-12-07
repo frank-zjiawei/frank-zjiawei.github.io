@@ -292,18 +292,148 @@ async function summary(env: Env, days: number, who: Who) {
     .bind(since)
     .all<{ name: string; label: string; href: string | null; count: number }>();
 
+  // Raw click rows for channel rollups (small window; free-tier friendly).
+  const clickRows = await env.DB.prepare(
+    `SELECT c.session_id AS session_id, c.name AS name, c.label AS label, c.href AS href
+     FROM clicks c
+     JOIN sessions s ON s.id = c.session_id
+     WHERE c.ts >= ? ${filter}
+     LIMIT 5000`,
+  )
+    .bind(since)
+    .all<{
+      session_id: string;
+      name: string;
+      label: string | null;
+      href: string | null;
+    }>();
+
+  const sessionTotal = sessions?.total || 0;
+  const channelRates = buildChannelRates(clickRows.results || [], sessionTotal);
+
+  const researchVisitors = await env.DB.prepare(
+    `SELECT COUNT(DISTINCT p.session_id) AS n
+     FROM pageviews p
+     JOIN sessions s ON s.id = p.session_id
+     WHERE p.ts >= ? ${filter}
+       AND (p.path = '/research' OR p.path = '/research/' OR p.path LIKE '/research/#%')`,
+  )
+    .bind(since)
+    .first<{ n: number }>();
+
+  const paperOpeners = await env.DB.prepare(
+    `SELECT COUNT(DISTINCT c.session_id) AS n
+     FROM clicks c
+     JOIN sessions s ON s.id = c.session_id
+     WHERE c.ts >= ? ${filter} AND c.name = 'paper_open'`,
+  )
+    .bind(since)
+    .first<{ n: number }>();
+
+  const researchN = researchVisitors?.n || 0;
+  const paperN = paperOpeners?.n || 0;
+
   return {
     siteName: env.SITE_NAME || 'Portfolio',
     days,
     who,
-    sessions: sessions?.total || 0,
+    sessions: sessionTotal,
     me: sessions?.me || 0,
     others: sessions?.others || 0,
     pageviews: pageviews?.n || 0,
     clicks: clicks?.n || 0,
     topPaths: topPaths.results || [],
     topClicks: topClicks.results || [],
+    channelRates,
+    funnels: {
+      researchVisitors: researchN,
+      paperOpeners: paperN,
+      researchRate: ratePct(researchN, sessionTotal),
+      paperOpenRate: ratePct(paperN, researchN || sessionTotal),
+    },
   };
+}
+
+type ClickRow = {
+  session_id: string;
+  name: string;
+  label: string | null;
+  href: string | null;
+};
+
+type ChannelDef = {
+  id: string;
+  label: string;
+  match: (row: ClickRow) => boolean;
+};
+
+const CHANNELS: ChannelDef[] = [
+  {
+    id: 'linkedin',
+    label: 'LinkedIn',
+    match: (r) => /linkedin/i.test(`${r.href || ''} ${r.label || ''}`),
+  },
+  {
+    id: 'email',
+    label: 'Email',
+    match: (r) =>
+      /^mailto:/i.test(r.href || '') || /^email$/i.test((r.label || '').trim()),
+  },
+  {
+    id: 'scholar',
+    label: 'Google Scholar',
+    match: (r) => /scholar\.google|google scholar/i.test(`${r.href || ''} ${r.label || ''}`),
+  },
+  {
+    id: 'github',
+    label: 'GitHub',
+    match: (r) => /github\.com|^\s*github\s*$/i.test(`${r.href || ''} ${r.label || ''}`),
+  },
+  {
+    id: 'instagram',
+    label: 'Instagram',
+    match: (r) => /instagram/i.test(`${r.href || ''} ${r.label || ''}`),
+  },
+  {
+    id: 'cv',
+    label: 'CV download',
+    match: (r) =>
+      r.name === 'cv_download' ||
+      /\/cv\//i.test(r.href || '') ||
+      /\bcv\b/i.test(r.label || ''),
+  },
+  {
+    id: 'pdf',
+    label: 'Paper PDF',
+    match: (r) =>
+      r.name === 'pdf' ||
+      (/\/papers\//i.test(r.href || '') && /\.pdf/i.test(r.href || '')),
+  },
+  {
+    id: 'paper_open',
+    label: 'Open paper',
+    match: (r) => r.name === 'paper_open' || /#paper-\d+/i.test(r.href || ''),
+  },
+];
+
+function ratePct(part: number, whole: number): number {
+  if (!whole) return 0;
+  return Math.round((part / whole) * 1000) / 10;
+}
+
+function buildChannelRates(rows: ClickRow[], sessionTotal: number) {
+  return CHANNELS.map((ch) => {
+    const matched = rows.filter(ch.match);
+    const clicks = matched.length;
+    const uniqueSessions = new Set(matched.map((r) => r.session_id)).size;
+    return {
+      id: ch.id,
+      label: ch.label,
+      clicks,
+      sessions: uniqueSessions,
+      rate: ratePct(uniqueSessions, sessionTotal),
+    };
+  }).sort((a, b) => b.rate - a.rate || b.clicks - a.clicks);
 }
 
 async function listSessions(env: Env, days: number, who: Who, limit: number) {

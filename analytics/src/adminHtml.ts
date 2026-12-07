@@ -17,6 +17,7 @@ export const ADMIN_HTML = `<!doctype html>
       --me: #0f6e56;
       --other: #111;
       --click: #1d4ed8;
+      --rate: #0f6e56;
     }
     @media (prefers-color-scheme: dark) {
       :root {
@@ -30,6 +31,7 @@ export const ADMIN_HTML = `<!doctype html>
         --me: #5ed6aa;
         --other: #f5f5f5;
         --click: #93c5fd;
+        --rate: #5ed6aa;
       }
     }
     * { box-sizing: border-box; }
@@ -40,7 +42,7 @@ export const ADMIN_HTML = `<!doctype html>
       color: var(--fg);
       line-height: 1.5;
     }
-    .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 64px; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 64px; }
     h1 { font-family: Georgia, "Songti SC", serif; font-weight: 400; font-size: 1.9rem; margin: 0; }
     .sub { color: var(--dim); font-size: 13px; margin-top: 6px; }
     .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 22px; }
@@ -55,10 +57,11 @@ export const ADMIN_HTML = `<!doctype html>
     .card { border: 1px solid var(--hair); border-radius: 14px; padding: 16px; background: var(--surface); }
     .card .n { font-family: Georgia, serif; font-size: 1.8rem; }
     .card .l { color: var(--dim); font-size: 12px; margin-top: 4px; letter-spacing: .08em; text-transform: uppercase; }
-    .grid { display: grid; grid-template-columns: 1.1fr .9fr; gap: 18px; margin-top: 22px; }
-    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .grid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 18px; margin-top: 22px; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
     .panel { border: 1px solid var(--hair); border-radius: 16px; overflow: hidden; }
     .panel h2 { margin: 0; padding: 14px 16px; font-size: 13px; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); border-bottom: 1px solid var(--hair); }
+    .panel .hint { padding: 0 16px 12px; color: var(--dim); font-size: 12px; border-bottom: 1px solid var(--hair); }
     .list { max-height: 560px; overflow: auto; }
     .item { padding: 12px 16px; border-bottom: 1px solid var(--hair); cursor: pointer; }
     .item:hover, .item.sel { background: var(--surface); }
@@ -73,9 +76,24 @@ export const ADMIN_HTML = `<!doctype html>
     .bar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--hair); }
     .bar .fill { height: 8px; border-radius: 999px; background: var(--accent); min-width: 4px; }
     .bar .fill.click { background: var(--click); }
+    .bar .fill.rate { background: var(--rate); }
     .bar .label { flex: 1; font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .bar .label code { font-family: ui-monospace, monospace; font-size: 11px; color: var(--dim); }
-    .bar .count { color: var(--dim); font-size: 12px; width: 36px; text-align: right; }
+    .bar .count { color: var(--dim); font-size: 12px; min-width: 36px; text-align: right; }
+    .bar .pct { font-family: Georgia, serif; font-size: 15px; min-width: 52px; text-align: right; color: var(--fg); }
+    .channel { padding: 12px 16px; border-bottom: 1px solid var(--hair); }
+    .channel:last-child { border-bottom: 0; }
+    .channel-top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+    .channel-name { font-size: 14px; }
+    .channel-rate { font-family: Georgia, serif; font-size: 1.35rem; }
+    .channel-meta { color: var(--dim); font-size: 12px; margin-top: 4px; }
+    .track { margin-top: 10px; height: 8px; border-radius: 999px; background: var(--hair); overflow: hidden; }
+    .track > span { display: block; height: 100%; background: var(--rate); border-radius: 999px; min-width: 0; }
+    .funnels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px 16px; }
+    @media (max-width: 560px) { .funnels { grid-template-columns: 1fr; } }
+    .funnel { border: 1px solid var(--hair); border-radius: 12px; padding: 12px; background: var(--surface); }
+    .funnel .n { font-family: Georgia, serif; font-size: 1.4rem; }
+    .funnel .l { color: var(--dim); font-size: 12px; margin-top: 4px; }
     #login { max-width: 360px; margin: 12vh auto; padding: 28px; border: 1px solid var(--hair); border-radius: 18px; }
     #login h1 { font-size: 1.5rem; }
     #login input { width: 100%; margin-top: 16px; border-radius: 10px; }
@@ -118,6 +136,18 @@ export const ADMIN_HTML = `<!doctype html>
     </div>
 
     <div class="cards" id="cards"></div>
+
+    <div class="panel" style="margin-top:22px;">
+      <h2>渠道点击率</h2>
+      <p class="hint">占比 = 点过该渠道的会话数 ÷ 总会话。LinkedIn / Email / CV / Scholar 等一眼可比。</p>
+      <div id="channels"></div>
+    </div>
+
+    <div class="panel" style="margin-top:18px;">
+      <h2>内容漏斗</h2>
+      <div class="funnels" id="funnels"></div>
+    </div>
+
     <div class="grid">
       <div class="panel">
         <h2>最近会话</h2>
@@ -215,6 +245,43 @@ function renderBars(el, rows, opts) {
   )).join('');
 }
 
+function renderChannels(list, sessionTotal) {
+  const el = $('channels');
+  if (!list || !list.length) {
+    el.innerHTML = '<div class="empty">还没有渠道点击</div>';
+    return;
+  }
+  const maxRate = Math.max(1, ...list.map((c) => c.rate));
+  el.innerHTML = list.map((c) => (
+    '<div class="channel">' +
+      '<div class="channel-top">' +
+        '<div class="channel-name">' + escapeHtml(c.label) + '</div>' +
+        '<div class="channel-rate">' + c.rate + '%</div>' +
+      '</div>' +
+      '<div class="channel-meta">' + c.sessions + ' / ' + sessionTotal + ' 会话点过 · 共 ' + c.clicks + ' 次点击</div>' +
+      '<div class="track"><span style="width:' + Math.round(c.rate / maxRate * 100) + '%"></span></div>' +
+    '</div>'
+  )).join('');
+}
+
+function renderFunnels(f, sessionTotal) {
+  const el = $('funnels');
+  if (!f) {
+    el.innerHTML = '<div class="empty">暂无漏斗数据</div>';
+    return;
+  }
+  el.innerHTML = [
+    ['进 Papers 页', f.researchVisitors, f.researchRate, '占全部会话'],
+    ['打开过论文', f.paperOpeners, f.paperOpenRate, '占进过 Papers 的会话'],
+  ].map(([label, n, rate, hint]) => (
+    '<div class="funnel">' +
+      '<div class="n">' + rate + '%</div>' +
+      '<div class="l">' + label + ' · ' + n + ' 人</div>' +
+      '<div class="l">' + hint + (label.indexOf('Papers') >= 0 ? '（' + sessionTotal + '）' : '') + '</div>' +
+    '</div>'
+  )).join('');
+}
+
 function renderSummary(s) {
   $('siteName').textContent = s.siteName + ' · 更新于 ' + fmt(Date.now());
   $('cards').innerHTML = [
@@ -224,6 +291,9 @@ function renderSummary(s) {
     ['页面浏览', s.pageviews],
     ['点击', s.clicks || 0],
   ].map(([l, n]) => '<div class="card"><div class="n">' + n + '</div><div class="l">' + l + '</div></div>').join('');
+
+  renderChannels(s.channelRates || [], s.sessions || 0);
+  renderFunnels(s.funnels, s.sessions || 0);
 
   renderBars($('paths'), s.topPaths || [], {
     empty: '这段时间还没有页面浏览',
