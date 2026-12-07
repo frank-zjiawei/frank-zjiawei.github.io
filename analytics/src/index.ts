@@ -412,7 +412,7 @@ const CHANNELS: ChannelDef[] = [
   {
     id: 'paper_open',
     label: 'Open paper',
-    match: (r) => r.name === 'paper_open' || /#paper-\d+/i.test(r.href || ''),
+    match: (r) => r.name === 'paper_open',
   },
 ];
 
