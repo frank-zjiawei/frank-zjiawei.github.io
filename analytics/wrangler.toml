@@ -6,7 +6,7 @@ compatibility_date = "2024-11-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "portfolio-analytics"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "d5ff78cb-feb7-4024-a89c-cca4004d4c02"
 
 [vars]
 # Public site origins allowed to POST events.

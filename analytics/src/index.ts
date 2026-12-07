@@ -1,4 +1,4 @@
-import { ADMIN_HTML } from './admin.html';
+import { ADMIN_HTML } from './adminHtml';
 
 export interface Env {
   DB: D1Database;
