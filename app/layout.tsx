@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 import { Libre_Baskerville, Libre_Franklin, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 import { Nav } from '@/components/Nav';
@@ -6,6 +7,7 @@ import { Footer } from '@/components/Footer';
 import { CommandMenu } from '@/components/CommandMenu';
 import { ConstructionBanner } from '@/components/ConstructionBanner';
 import { NebulaFab } from '@/components/NebulaFab';
+import { AnalyticsBeacon } from '@/components/AnalyticsBeacon';
 import { LocaleProvider } from '@/lib/locale';
 import { profile } from '@/content/profile';
 
@@ -86,6 +88,9 @@ export default function RootLayout({
           </div>
           <NebulaFab />
           <CommandMenu />
+          <Suspense fallback={null}>
+            <AnalyticsBeacon />
+          </Suspense>
         </LocaleProvider>
       </body>
     </html>

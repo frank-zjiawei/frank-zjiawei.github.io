@@ -43,3 +43,9 @@ next-env.d.ts
 
 # generated
 .turbo/
+
+# cloudflare / wrangler
+.wrangler/
+.dev.vars
+analytics/.wrangler/
+analytics/node_modules/

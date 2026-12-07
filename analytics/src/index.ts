@@ -1,0 +1,324 @@
+import { ADMIN_HTML } from './admin.html';
+
+export interface Env {
+  DB: D1Database;
+  ALLOWED_ORIGINS: string;
+  SITE_NAME: string;
+  ADMIN_PASSWORD: string;
+  OWNER_TOKEN: string;
+}
+
+type Who = 'all' | 'me' | 'others';
+
+interface EventBody {
+  sessionId?: string;
+  path?: string;
+  title?: string;
+  referrer?: string;
+  locale?: string;
+  isOwner?: boolean;
+  ownerToken?: string;
+  ts?: number;
+}
+
+const json = (data: unknown, init: ResponseInit = {}) =>
+  new Response(JSON.stringify(data), {
+    ...init,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      ...(init.headers || {}),
+    },
+  });
+
+function allowedOrigins(env: Env): string[] {
+  return (env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function corsHeaders(req: Request, env: Env): HeadersInit {
+  const origin = req.headers.get('Origin') || '';
+  const allow = allowedOrigins(env);
+  const ok = allow.includes(origin);
+  return {
+    'Access-Control-Allow-Origin': ok ? origin : allow[0] || '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+}
+
+function isAuthed(req: Request, env: Env): boolean {
+  const header = req.headers.get('Authorization') || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  return Boolean(env.ADMIN_PASSWORD) && token === env.ADMIN_PASSWORD;
+}
+
+function clampPath(path: string): string {
+  const cleaned = path.split('?')[0].split('#')[0] || '/';
+  return cleaned.slice(0, 240);
+}
+
+function daysAgoMs(days: number): number {
+  return Date.now() - days * 24 * 60 * 60 * 1000;
+}
+
+function parseWho(value: string | null): Who {
+  if (value === 'me' || value === 'others') return value;
+  return 'all';
+}
+
+function ownerFilter(who: Who): string {
+  if (who === 'me') return 'AND s.is_owner = 1';
+  if (who === 'others') return 'AND s.is_owner = 0';
+  return '';
+}
+
+async function handleEvent(req: Request, env: Env): Promise<Response> {
+  const headers = corsHeaders(req, env);
+  let body: EventBody;
+  try {
+    body = (await req.json()) as EventBody;
+  } catch {
+    return json({ ok: false, error: 'bad_json' }, { status: 400, headers });
+  }
+
+  const sessionId = String(body.sessionId || '').slice(0, 64);
+  const path = clampPath(String(body.path || '/'));
+  if (!sessionId || sessionId.length < 8) {
+    return json({ ok: false, error: 'bad_session' }, { status: 400, headers });
+  }
+
+  const now = Number(body.ts) || Date.now();
+  const referrer = body.referrer ? String(body.referrer).slice(0, 400) : null;
+  const locale = body.locale ? String(body.locale).slice(0, 32) : null;
+  const title = body.title ? String(body.title).slice(0, 200) : null;
+  const claimed =
+    Boolean(body.isOwner) &&
+    Boolean(env.OWNER_TOKEN) &&
+    body.ownerToken === env.OWNER_TOKEN;
+  const country = req.cf?.country ? String(req.cf.country) : null;
+  const ua = req.headers.get('User-Agent') || '';
+  const uaHash = ua ? await shaShort(ua) : null;
+
+  const existing = await env.DB.prepare(
+    'SELECT id, is_owner, page_count FROM sessions WHERE id = ?',
+  )
+    .bind(sessionId)
+    .first<{ id: string; is_owner: number; page_count: number }>();
+
+  if (!existing) {
+    await env.DB.prepare(
+      `INSERT INTO sessions
+        (id, is_owner, first_seen, last_seen, page_count, referrer, locale, ua_hash, country)
+       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+    )
+      .bind(
+        sessionId,
+        claimed ? 1 : 0,
+        now,
+        now,
+        referrer,
+        locale,
+        uaHash,
+        country,
+      )
+      .run();
+  } else {
+    const isOwner = existing.is_owner || (claimed ? 1 : 0);
+    await env.DB.prepare(
+      `UPDATE sessions
+       SET last_seen = ?, page_count = page_count + 1, is_owner = ?,
+           locale = COALESCE(?, locale),
+           referrer = COALESCE(referrer, ?)
+       WHERE id = ?`,
+    )
+      .bind(now, isOwner, locale, referrer, sessionId)
+      .run();
+  }
+
+  await env.DB.prepare(
+    `INSERT INTO pageviews (session_id, path, title, referrer, locale, ts)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(sessionId, path, title, referrer, locale, now)
+    .run();
+
+  return json({ ok: true }, { headers });
+}
+
+async function shaShort(input: string): Promise<string> {
+  const data = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return [...new Uint8Array(digest)]
+    .slice(0, 8)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function summary(env: Env, days: number, who: Who) {
+  const since = daysAgoMs(days);
+  const filter = ownerFilter(who);
+
+  const sessions = await env.DB.prepare(
+    `SELECT
+        COUNT(*) AS total,
+        SUM(CASE WHEN is_owner = 1 THEN 1 ELSE 0 END) AS me,
+        SUM(CASE WHEN is_owner = 0 THEN 1 ELSE 0 END) AS others
+      FROM sessions s
+      WHERE last_seen >= ? ${filter.replaceAll('s.', '')}`,
+  )
+    .bind(since)
+    .first<{ total: number; me: number; others: number }>();
+
+  const pageviews = await env.DB.prepare(
+    `SELECT COUNT(*) AS n
+     FROM pageviews p
+     JOIN sessions s ON s.id = p.session_id
+     WHERE p.ts >= ? ${filter}`,
+  )
+    .bind(since)
+    .first<{ n: number }>();
+
+  const topPaths = await env.DB.prepare(
+    `SELECT p.path AS path, COUNT(*) AS count
+     FROM pageviews p
+     JOIN sessions s ON s.id = p.session_id
+     WHERE p.ts >= ? ${filter}
+     GROUP BY p.path
+     ORDER BY count DESC
+     LIMIT 12`,
+  )
+    .bind(since)
+    .all<{ path: string; count: number }>();
+
+  return {
+    siteName: env.SITE_NAME || 'Portfolio',
+    days,
+    who,
+    sessions: sessions?.total || 0,
+    me: sessions?.me || 0,
+    others: sessions?.others || 0,
+    pageviews: pageviews?.n || 0,
+    topPaths: topPaths.results || [],
+  };
+}
+
+async function listSessions(env: Env, days: number, who: Who, limit: number) {
+  const since = daysAgoMs(days);
+  const filter = ownerFilter(who);
+  const rows = await env.DB.prepare(
+    `SELECT id, is_owner, first_seen, last_seen, page_count, referrer, locale, country
+     FROM sessions s
+     WHERE last_seen >= ? ${filter}
+     ORDER BY last_seen DESC
+     LIMIT ?`,
+  )
+    .bind(since, limit)
+    .all<{
+      id: string;
+      is_owner: number;
+      first_seen: number;
+      last_seen: number;
+      page_count: number;
+      referrer: string | null;
+      locale: string | null;
+      country: string | null;
+    }>();
+
+  const sessions = [];
+  for (const s of rows.results || []) {
+    const paths = await env.DB.prepare(
+      `SELECT path FROM pageviews
+       WHERE session_id = ?
+       ORDER BY ts ASC
+       LIMIT 20`,
+    )
+      .bind(s.id)
+      .all<{ path: string }>();
+
+    sessions.push({
+      ...s,
+      is_owner: Boolean(s.is_owner),
+      paths: [...new Set((paths.results || []).map((p) => p.path))],
+    });
+  }
+  return { sessions };
+}
+
+async function sessionDetail(env: Env, id: string) {
+  const session = await env.DB.prepare(
+    `SELECT id, is_owner, first_seen, last_seen, page_count, referrer, locale, country
+     FROM sessions WHERE id = ?`,
+  )
+    .bind(id)
+    .first();
+
+  if (!session) return null;
+
+  const pages = await env.DB.prepare(
+    `SELECT path, title, referrer, locale, ts
+     FROM pageviews
+     WHERE session_id = ?
+     ORDER BY ts ASC
+     LIMIT 200`,
+  )
+    .bind(id)
+    .all();
+
+  return {
+    session: { ...session, is_owner: Boolean((session as { is_owner: number }).is_owner) },
+    pages: pages.results || [],
+  };
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    const { pathname } = url;
+
+    if (req.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: corsHeaders(req, env) });
+    }
+
+    if (req.method === 'POST' && pathname === '/v1/event') {
+      return handleEvent(req, env);
+    }
+
+    if (pathname === '/' || pathname === '/admin' || pathname === '/admin/') {
+      return new Response(ADMIN_HTML, {
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+        },
+      });
+    }
+
+    if (pathname.startsWith('/api/')) {
+      if (!isAuthed(req, env)) {
+        return json({ error: 'unauthorized' }, { status: 401 });
+      }
+      const days = Math.min(365, Math.max(1, Number(url.searchParams.get('days') || 7)));
+      const who = parseWho(url.searchParams.get('who'));
+
+      if (pathname === '/api/summary') {
+        return json(await summary(env, days, who));
+      }
+      if (pathname === '/api/sessions') {
+        const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') || 40)));
+        return json(await listSessions(env, days, who, limit));
+      }
+      if (pathname === '/api/session') {
+        const id = url.searchParams.get('id') || '';
+        const detail = await sessionDetail(env, id);
+        if (!detail) return json({ error: 'not_found' }, { status: 404 });
+        return json(detail);
+      }
+      return json({ error: 'not_found' }, { status: 404 });
+    }
+
+    return json({ ok: true, service: 'portfolio-analytics' });
+  },
+};

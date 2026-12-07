@@ -42,6 +42,8 @@ jobs:
       - name: Build
         env:
           BASE_PATH: ${{ steps.repo.outputs.base_path }}
+          NEXT_PUBLIC_ANALYTICS_ENDPOINT: ${{ secrets.NEXT_PUBLIC_ANALYTICS_ENDPOINT }}
+          NEXT_PUBLIC_ANALYTICS_OWNER_TOKEN: ${{ secrets.NEXT_PUBLIC_ANALYTICS_OWNER_TOKEN }}
         run: npm run build
 
       - name: Disable Jekyll on GitHub Pages
