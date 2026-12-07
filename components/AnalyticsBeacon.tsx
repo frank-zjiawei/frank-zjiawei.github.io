@@ -195,8 +195,11 @@ function inferClick(target: EventTarget | null): ClickPayload | null {
 
   if (el instanceof HTMLAnchorElement || el.tagName === 'A') {
     const h = href || '';
-    if (h.includes('/cv/') || h.endsWith('.pdf')) {
+    if (h.includes('/cv/') || /\/Jiawei_Zhang_CV/i.test(h)) {
       return { name: 'cv_download', label, href: h };
+    }
+    if (h.includes('/papers/') || (/\.pdf($|\?)/i.test(h) && !h.includes('/cv/'))) {
+      return { name: 'pdf', label, href: h };
     }
     if (h.includes('#paper-')) {
       return { name: 'paper_link', label, href: h };

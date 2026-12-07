@@ -10,7 +10,6 @@ import {
   type PublicationStatus,
 } from '@/content/publications';
 import { useTx } from '@/components/LocaleText';
-import { trackClick } from '@/components/AnalyticsBeacon';
 
 const STATUS_LABEL_ZH: Record<PublicationStatus, string> = {
   published: '已发表',
@@ -63,6 +62,9 @@ function BookCover({
       onClick={onSelect}
       aria-pressed={selected}
       aria-haspopup="dialog"
+      data-track="paper_open"
+      data-track-label={pub.shortTitle || pub.title}
+      data-track-href={`#paper-${pub.id}`}
       className={clsx(
         'group relative flex w-full flex-col text-left outline-none transition-transform duration-300',
         selected ? '-translate-y-2' : 'hover:-translate-y-2',
@@ -387,10 +389,6 @@ export function BookShelf() {
                       onSelect={() => {
                         setSelectedId(pub.id);
                         history.replaceState(null, '', `#paper-${pub.id}`);
-                        trackClick('paper_open', {
-                          label: pub.shortTitle || pub.title,
-                          href: `#paper-${pub.id}`,
-                        });
                       }}
                     />
                   </li>
