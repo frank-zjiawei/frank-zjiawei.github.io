@@ -11,6 +11,7 @@ export interface Env {
 type Who = 'all' | 'me' | 'others';
 
 interface EventBody {
+  type?: 'pageview' | 'click';
   sessionId?: string;
   path?: string;
   title?: string;
@@ -19,6 +20,9 @@ interface EventBody {
   isOwner?: boolean;
   ownerToken?: string;
   ts?: number;
+  name?: string;
+  label?: string;
+  href?: string;
 }
 
 const json = (data: unknown, init: ResponseInit = {}) =>
@@ -57,8 +61,10 @@ function isAuthed(req: Request, env: Env): boolean {
 }
 
 function clampPath(path: string): string {
-  const cleaned = path.split('?')[0].split('#')[0] || '/';
-  return cleaned.slice(0, 240);
+  // Keep hash fragments (paper ids); drop query string noise.
+  const [beforeHash, hash = ''] = path.split('#');
+  const cleaned = (beforeHash.split('?')[0] || '/') + (hash ? `#${hash}` : '');
+  return cleaned.slice(0, 240) || '/';
 }
 
 function daysAgoMs(days: number): number {
@@ -76,6 +82,67 @@ function ownerFilter(who: Who): string {
   return '';
 }
 
+async function touchSession(
+  env: Env,
+  sessionId: string,
+  now: number,
+  claimed: boolean,
+  referrer: string | null,
+  locale: string | null,
+  country: string | null,
+  uaHash: string | null,
+  bumpPage: boolean,
+) {
+  const existing = await env.DB.prepare(
+    'SELECT id, is_owner, page_count FROM sessions WHERE id = ?',
+  )
+    .bind(sessionId)
+    .first<{ id: string; is_owner: number; page_count: number }>();
+
+  if (!existing) {
+    await env.DB.prepare(
+      `INSERT INTO sessions
+        (id, is_owner, first_seen, last_seen, page_count, referrer, locale, ua_hash, country)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        sessionId,
+        claimed ? 1 : 0,
+        now,
+        now,
+        bumpPage ? 1 : 0,
+        referrer,
+        locale,
+        uaHash,
+        country,
+      )
+      .run();
+    return;
+  }
+
+  const isOwner = existing.is_owner || (claimed ? 1 : 0);
+  if (bumpPage) {
+    await env.DB.prepare(
+      `UPDATE sessions
+       SET last_seen = ?, page_count = page_count + 1, is_owner = ?,
+           locale = COALESCE(?, locale),
+           referrer = COALESCE(referrer, ?)
+       WHERE id = ?`,
+    )
+      .bind(now, isOwner, locale, referrer, sessionId)
+      .run();
+  } else {
+    await env.DB.prepare(
+      `UPDATE sessions
+       SET last_seen = ?, is_owner = ?,
+           locale = COALESCE(?, locale)
+       WHERE id = ?`,
+    )
+      .bind(now, isOwner, locale, sessionId)
+      .run();
+  }
+}
+
 async function handleEvent(req: Request, env: Env): Promise<Response> {
   const headers = corsHeaders(req, env);
   let body: EventBody;
@@ -87,15 +154,14 @@ async function handleEvent(req: Request, env: Env): Promise<Response> {
   }
 
   const sessionId = String(body.sessionId || '').slice(0, 64);
-  const path = clampPath(String(body.path || '/'));
   if (!sessionId || sessionId.length < 8) {
     return json({ ok: false, error: 'bad_session' }, { status: 400, headers });
   }
 
+  const type = body.type === 'click' ? 'click' : 'pageview';
   const now = Number(body.ts) || Date.now();
   const referrer = body.referrer ? String(body.referrer).slice(0, 400) : null;
   const locale = body.locale ? String(body.locale).slice(0, 32) : null;
-  const title = body.title ? String(body.title).slice(0, 200) : null;
   const claimed =
     Boolean(body.isOwner) &&
     Boolean(env.OWNER_TOKEN) &&
@@ -103,42 +169,48 @@ async function handleEvent(req: Request, env: Env): Promise<Response> {
   const country = req.cf?.country ? String(req.cf.country) : null;
   const ua = req.headers.get('User-Agent') || '';
   const uaHash = ua ? await shaShort(ua) : null;
+  const path = clampPath(String(body.path || '/'));
 
-  const existing = await env.DB.prepare(
-    'SELECT id, is_owner, page_count FROM sessions WHERE id = ?',
-  )
-    .bind(sessionId)
-    .first<{ id: string; is_owner: number; page_count: number }>();
+  if (type === 'click') {
+    const name = String(body.name || 'click').slice(0, 64);
+    const label = body.label ? String(body.label).slice(0, 200) : null;
+    const href = body.href ? String(body.href).slice(0, 400) : null;
 
-  if (!existing) {
+    await touchSession(
+      env,
+      sessionId,
+      now,
+      claimed,
+      referrer,
+      locale,
+      country,
+      uaHash,
+      false,
+    );
+
     await env.DB.prepare(
-      `INSERT INTO sessions
-        (id, is_owner, first_seen, last_seen, page_count, referrer, locale, ua_hash, country)
-       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+      `INSERT INTO clicks (session_id, name, label, href, path, ts)
+       VALUES (?, ?, ?, ?, ?, ?)`,
     )
-      .bind(
-        sessionId,
-        claimed ? 1 : 0,
-        now,
-        now,
-        referrer,
-        locale,
-        uaHash,
-        country,
-      )
+      .bind(sessionId, name, label, href, path, now)
       .run();
-  } else {
-    const isOwner = existing.is_owner || (claimed ? 1 : 0);
-    await env.DB.prepare(
-      `UPDATE sessions
-       SET last_seen = ?, page_count = page_count + 1, is_owner = ?,
-           locale = COALESCE(?, locale),
-           referrer = COALESCE(referrer, ?)
-       WHERE id = ?`,
-    )
-      .bind(now, isOwner, locale, referrer, sessionId)
-      .run();
+
+    return json({ ok: true }, { headers });
   }
+
+  const title = body.title ? String(body.title).slice(0, 200) : null;
+
+  await touchSession(
+    env,
+    sessionId,
+    now,
+    claimed,
+    referrer,
+    locale,
+    country,
+    uaHash,
+    true,
+  );
 
   await env.DB.prepare(
     `INSERT INTO pageviews (session_id, path, title, referrer, locale, ts)
@@ -183,6 +255,15 @@ async function summary(env: Env, days: number, who: Who) {
     .bind(since)
     .first<{ n: number }>();
 
+  const clicks = await env.DB.prepare(
+    `SELECT COUNT(*) AS n
+     FROM clicks c
+     JOIN sessions s ON s.id = c.session_id
+     WHERE c.ts >= ? ${filter}`,
+  )
+    .bind(since)
+    .first<{ n: number }>();
+
   const topPaths = await env.DB.prepare(
     `SELECT p.path AS path, COUNT(*) AS count
      FROM pageviews p
@@ -195,6 +276,22 @@ async function summary(env: Env, days: number, who: Who) {
     .bind(since)
     .all<{ path: string; count: number }>();
 
+  const topClicks = await env.DB.prepare(
+    `SELECT
+        c.name AS name,
+        COALESCE(c.label, c.href, c.name) AS label,
+        c.href AS href,
+        COUNT(*) AS count
+     FROM clicks c
+     JOIN sessions s ON s.id = c.session_id
+     WHERE c.ts >= ? ${filter}
+     GROUP BY c.name, COALESCE(c.label, c.href, c.name), c.href
+     ORDER BY count DESC
+     LIMIT 12`,
+  )
+    .bind(since)
+    .all<{ name: string; label: string; href: string | null; count: number }>();
+
   return {
     siteName: env.SITE_NAME || 'Portfolio',
     days,
@@ -203,7 +300,9 @@ async function summary(env: Env, days: number, who: Who) {
     me: sessions?.me || 0,
     others: sessions?.others || 0,
     pageviews: pageviews?.n || 0,
+    clicks: clicks?.n || 0,
     topPaths: topPaths.results || [],
+    topClicks: topClicks.results || [],
   };
 }
 
@@ -240,9 +339,16 @@ async function listSessions(env: Env, days: number, who: Who, limit: number) {
       .bind(s.id)
       .all<{ path: string }>();
 
+    const clickCount = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM clicks WHERE session_id = ?`,
+    )
+      .bind(s.id)
+      .first<{ n: number }>();
+
     sessions.push({
       ...s,
       is_owner: Boolean(s.is_owner),
+      click_count: clickCount?.n || 0,
       paths: [...new Set((paths.results || []).map((p) => p.path))],
     });
   }
@@ -269,9 +375,29 @@ async function sessionDetail(env: Env, id: string) {
     .bind(id)
     .all();
 
+  const clicks = await env.DB.prepare(
+    `SELECT name, label, href, path, ts
+     FROM clicks
+     WHERE session_id = ?
+     ORDER BY ts ASC
+     LIMIT 300`,
+  )
+    .bind(id)
+    .all();
+
+  const timeline = [
+    ...(pages.results || []).map((p) => ({ kind: 'page' as const, ...p })),
+    ...(clicks.results || []).map((c) => ({ kind: 'click' as const, ...c })),
+  ].sort((a, b) => a.ts - b.ts);
+
   return {
-    session: { ...session, is_owner: Boolean((session as { is_owner: number }).is_owner) },
+    session: {
+      ...session,
+      is_owner: Boolean((session as { is_owner: number }).is_owner),
+    },
     pages: pages.results || [],
+    clicks: clicks.results || [],
+    timeline,
   };
 }
 

@@ -16,6 +16,7 @@ export const ADMIN_HTML = `<!doctype html>
       --accent: #0f6e56;
       --me: #0f6e56;
       --other: #111;
+      --click: #1d4ed8;
     }
     @media (prefers-color-scheme: dark) {
       :root {
@@ -28,6 +29,7 @@ export const ADMIN_HTML = `<!doctype html>
         --accent: #5ed6aa;
         --me: #5ed6aa;
         --other: #f5f5f5;
+        --click: #93c5fd;
       }
     }
     * { box-sizing: border-box; }
@@ -49,7 +51,7 @@ export const ADMIN_HTML = `<!doctype html>
     button { cursor: pointer; }
     button.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
     button.active { border-color: var(--accent); color: var(--accent); }
-    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 22px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; margin-top: 22px; }
     .card { border: 1px solid var(--hair); border-radius: 14px; padding: 16px; background: var(--surface); }
     .card .n { font-family: Georgia, serif; font-size: 1.8rem; }
     .card .l { color: var(--dim); font-size: 12px; margin-top: 4px; letter-spacing: .08em; text-transform: uppercase; }
@@ -64,12 +66,15 @@ export const ADMIN_HTML = `<!doctype html>
     .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; border-radius: 999px; padding: 2px 8px; border: 1px solid var(--hair); }
     .badge.me { color: var(--me); border-color: color-mix(in srgb, var(--me) 35%, transparent); background: color-mix(in srgb, var(--me) 12%, transparent); }
     .badge.other { color: var(--muted); }
+    .badge.click { color: var(--click); border-color: color-mix(in srgb, var(--click) 35%, transparent); background: color-mix(in srgb, var(--click) 10%, transparent); }
     .meta { color: var(--dim); font-size: 12px; margin-top: 4px; }
     .path { font-family: ui-monospace, monospace; font-size: 12px; color: var(--muted); }
     .path + .path { margin-top: 4px; }
     .bar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--hair); }
     .bar .fill { height: 8px; border-radius: 999px; background: var(--accent); min-width: 4px; }
-    .bar .label { flex: 1; font-family: ui-monospace, monospace; font-size: 12px; }
+    .bar .fill.click { background: var(--click); }
+    .bar .label { flex: 1; font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bar .label code { font-family: ui-monospace, monospace; font-size: 11px; color: var(--dim); }
     .bar .count { color: var(--dim); font-size: 12px; width: 36px; text-align: right; }
     #login { max-width: 360px; margin: 12vh auto; padding: 28px; border: 1px solid var(--hair); border-radius: 18px; }
     #login h1 { font-size: 1.5rem; }
@@ -77,7 +82,7 @@ export const ADMIN_HTML = `<!doctype html>
     #login button { width: 100%; margin-top: 12px; }
     #err { color: #b91c1c; font-size: 13px; margin-top: 10px; min-height: 1.2em; }
     .empty { padding: 28px 16px; color: var(--dim); text-align: center; }
-    .trail { padding: 8px 16px 16px; }
+    .trail { padding: 8px 16px 16px; max-height: 420px; overflow: auto; }
     .trail-step { display: grid; grid-template-columns: 56px 1fr; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--hair); }
     .trail-step:last-child { border-bottom: 0; }
     .trail-step time { color: var(--dim); font-size: 11px; font-family: ui-monospace, monospace; }
@@ -124,8 +129,12 @@ export const ADMIN_HTML = `<!doctype html>
           <div id="paths"></div>
         </div>
         <div class="panel" style="margin-top:18px;">
-          <h2 id="detailTitle">会话路径</h2>
-          <div id="detail" class="trail"><div class="empty">点左边一个会话，看他看了哪些页</div></div>
+          <h2>热门点击</h2>
+          <div id="clicks"></div>
+        </div>
+        <div class="panel" style="margin-top:18px;">
+          <h2 id="detailTitle">会话轨迹</h2>
+          <div id="detail" class="trail"><div class="empty">点左边一个会话，看页面和点击</div></div>
         </div>
       </div>
     </div>
@@ -193,6 +202,19 @@ function showApp() {
   app.hidden = false;
 }
 
+function renderBars(el, rows, opts) {
+  if (!rows.length) {
+    el.innerHTML = '<div class="empty">' + (opts.empty || '暂无') + '</div>';
+    return;
+  }
+  const max = Math.max(1, ...rows.map((p) => p.count));
+  el.innerHTML = rows.map((p) => (
+    '<div class="bar"><div class="label">' + opts.label(p) + '</div>' +
+    '<div class="fill' + (opts.click ? ' click' : '') + '" style="width:' + Math.round(p.count / max * 120) + 'px"></div>' +
+    '<div class="count">' + p.count + '</div></div>'
+  )).join('');
+}
+
 function renderSummary(s) {
   $('siteName').textContent = s.siteName + ' · 更新于 ' + fmt(Date.now());
   $('cards').innerHTML = [
@@ -200,16 +222,22 @@ function renderSummary(s) {
     ['别人', s.others],
     ['我自己', s.me],
     ['页面浏览', s.pageviews],
+    ['点击', s.clicks || 0],
   ].map(([l, n]) => '<div class="card"><div class="n">' + n + '</div><div class="l">' + l + '</div></div>').join('');
 
-  const max = Math.max(1, ...s.topPaths.map((p) => p.count));
-  $('paths').innerHTML = s.topPaths.length
-    ? s.topPaths.map((p) => (
-        '<div class="bar"><div class="label">' + escapeHtml(p.path) + '</div>' +
-        '<div class="fill" style="width:' + Math.round(p.count / max * 120) + 'px"></div>' +
-        '<div class="count">' + p.count + '</div></div>'
-      )).join('')
-    : '<div class="empty">这段时间还没有页面浏览</div>';
+  renderBars($('paths'), s.topPaths || [], {
+    empty: '这段时间还没有页面浏览',
+    label: (p) => '<code>' + escapeHtml(p.path) + '</code>',
+  });
+
+  renderBars($('clicks'), s.topClicks || [], {
+    empty: '还没有点击记录',
+    click: true,
+    label: (p) => (
+      '<span class="badge click">' + escapeHtml(p.name) + '</span> ' +
+      escapeHtml(p.label || p.href || '')
+    ),
+  });
 }
 
 function renderSessions(list) {
@@ -221,7 +249,9 @@ function renderSessions(list) {
     '<div class="item' + (selected === s.id ? ' sel' : '') + '" data-id="' + s.id + '">' +
       '<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;">' +
         '<span class="badge ' + (s.is_owner ? 'me' : 'other') + '">' + (s.is_owner ? '我' : '访客') + '</span>' +
-        '<span class="meta">' + s.page_count + ' 页 · ' + fmt(s.last_seen) + '</span>' +
+        '<span class="meta">' + s.page_count + ' 页' +
+          (s.click_count ? ' · ' + s.click_count + ' 点击' : '') +
+          ' · ' + fmt(s.last_seen) + '</span>' +
       '</div>' +
       '<div class="meta" style="margin-top:8px;">首次 ' + fmt(s.first_seen) +
         (s.referrer ? ' · 来自 ' + escapeHtml(shortRef(s.referrer)) : '') +
@@ -246,19 +276,30 @@ function renderSessions(list) {
 }
 
 async function loadDetail(id) {
-  $('detailTitle').textContent = '会话路径';
+  $('detailTitle').textContent = '会话轨迹';
   $('detail').innerHTML = '<div class="empty">加载中…</div>';
   try {
     const data = await api('/api/session?id=' + encodeURIComponent(id));
-    $('detailTitle').textContent = (data.session.is_owner ? '我的路径' : '访客路径') + ' · ' + data.pages.length + ' 页';
-    $('detail').innerHTML = data.pages.length
-      ? data.pages.map((p) => (
-          '<div class="trail-step"><time>' + fmtTime(p.ts) + '</time><div>' +
-            '<div class="path">' + escapeHtml(p.path) + '</div>' +
-            (p.title ? '<div class="meta">' + escapeHtml(p.title) + '</div>' : '') +
-          '</div></div>'
-        )).join('')
-      : '<div class="empty">这个会话没有页面记录</div>';
+    const timeline = data.timeline || [];
+    $('detailTitle').textContent =
+      (data.session.is_owner ? '我的轨迹' : '访客轨迹') +
+      ' · ' + (data.pages || []).length + ' 页 · ' + (data.clicks || []).length + ' 点击';
+    $('detail').innerHTML = timeline.length
+      ? timeline.map((ev) => {
+          if (ev.kind === 'click') {
+            return '<div class="trail-step"><time>' + fmtTime(ev.ts) + '</time><div>' +
+              '<span class="badge click">' + escapeHtml(ev.name) + '</span> ' +
+              '<span>' + escapeHtml(ev.label || '') + '</span>' +
+              (ev.href ? '<div class="path">' + escapeHtml(ev.href) + '</div>' : '') +
+              (ev.path ? '<div class="meta">@ ' + escapeHtml(ev.path) + '</div>' : '') +
+            '</div></div>';
+          }
+          return '<div class="trail-step"><time>' + fmtTime(ev.ts) + '</time><div>' +
+            '<div class="path">' + escapeHtml(ev.path) + '</div>' +
+            (ev.title ? '<div class="meta">' + escapeHtml(ev.title) + '</div>' : '') +
+          '</div></div>';
+        }).join('')
+      : '<div class="empty">这个会话没有记录</div>';
   } catch (e) {
     $('detail').innerHTML = '<div class="empty">' + escapeHtml(e.message) + '</div>';
   }

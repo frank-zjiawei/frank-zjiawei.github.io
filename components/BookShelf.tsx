@@ -10,6 +10,7 @@ import {
   type PublicationStatus,
 } from '@/content/publications';
 import { useTx } from '@/components/LocaleText';
+import { trackClick } from '@/components/AnalyticsBeacon';
 
 const STATUS_LABEL_ZH: Record<PublicationStatus, string> = {
   published: '已发表',
@@ -386,6 +387,10 @@ export function BookShelf() {
                       onSelect={() => {
                         setSelectedId(pub.id);
                         history.replaceState(null, '', `#paper-${pub.id}`);
+                        trackClick('paper_open', {
+                          label: pub.shortTitle || pub.title,
+                          href: `#paper-${pub.id}`,
+                        });
                       }}
                     />
                   </li>
