@@ -8,10 +8,18 @@ binding = "DB"
 database_name = "portfolio-analytics"
 database_id = "d5ff78cb-feb7-4024-a89c-cca4004d4c02"
 
+[[kv_namespaces]]
+binding = "PAPERS"
+id = "e5708aa0858d4530950577abcfb58b47"
+
 [vars]
 # Public site origins allowed to POST events.
 ALLOWED_ORIGINS = "https://frank-zjiawei.github.io,http://127.0.0.1:4173,http://localhost:4173,http://127.0.0.1:3000,http://localhost:3000"
 SITE_NAME = "Jiawei Zhang — Portfolio"
+NOTIFY_EMAIL = "frankwei312@gmail.com"
+PUBLIC_BASE = "https://portfolio-analytics.frankwei312.workers.dev"
+# Resend sandbox sender. Replace after a domain is verified, or delivery to other people fails.
+MAIL_FROM = "Portfolio <onboarding@resend.com>"
 
 # Secrets (set with wrangler, never commit):
 #   npx wrangler secret put ADMIN_PASSWORD

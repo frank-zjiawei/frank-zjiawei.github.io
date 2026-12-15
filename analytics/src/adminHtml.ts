@@ -151,6 +151,7 @@ export const ADMIN_HTML = `<!doctype html>
     <div style="display:flex;justify-content:space-between;gap:16px;align-items:flex-start;flex-wrap:wrap;">
       <div>
         <h1>Analytics Dashboard</h1>
+        <p class="sub"><a href="/admin/requests">Paper requests</a></p>
         <p class="sub" id="siteName">Portfolio analytics</p>
       </div>
       <div class="row">

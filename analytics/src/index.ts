@@ -1,11 +1,25 @@
 import { ADMIN_HTML } from './adminHtml';
+import {
+  REQUESTS_HTML,
+  decidePaperRequest,
+  handlePaperDeny,
+  handlePaperFile,
+  handlePaperGrant,
+  handlePaperRequest,
+  listPaperRequests,
+} from './papers';
 
 export interface Env {
   DB: D1Database;
+  PAPERS: KVNamespace;
   ALLOWED_ORIGINS: string;
   SITE_NAME: string;
   ADMIN_PASSWORD: string;
   OWNER_TOKEN: string;
+  NOTIFY_EMAIL: string;
+  PUBLIC_BASE: string;
+  MAIL_FROM: string;
+  RESEND_API_KEY?: string;
 }
 
 type Who = 'all' | 'me' | 'others';
@@ -644,6 +658,27 @@ export default {
       return handleEvent(req, env);
     }
 
+    if (req.method === 'POST' && pathname === '/v1/paper-request') {
+      return handlePaperRequest(req, env, corsHeaders(req, env));
+    }
+    if (req.method === 'GET' && pathname === '/v1/paper-grant') {
+      return handlePaperGrant(req, env);
+    }
+    if (req.method === 'GET' && pathname === '/v1/paper-deny') {
+      return handlePaperDeny(req, env);
+    }
+    if (req.method === 'GET' && pathname === '/v1/paper-file') {
+      return handlePaperFile(req, env);
+    }
+    if (pathname === '/admin/requests') {
+      return new Response(REQUESTS_HTML, {
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+        },
+      });
+    }
+
     if (pathname === '/' || pathname === '/admin' || pathname === '/admin/') {
       return new Response(ADMIN_HTML, {
         headers: {
@@ -672,6 +707,15 @@ export default {
         const detail = await sessionDetail(env, id);
         if (!detail) return json({ error: 'not_found' }, { status: 404 });
         return json(detail);
+      }
+      if (pathname === '/api/paper-requests' && req.method === 'GET') {
+        return listPaperRequests(env);
+      }
+      if (pathname === '/api/paper-grant' && req.method === 'POST') {
+        return decidePaperRequest(req, env, 'grant');
+      }
+      if (pathname === '/api/paper-deny' && req.method === 'POST') {
+        return decidePaperRequest(req, env, 'deny');
       }
       return json({ error: 'not_found' }, { status: 404 });
     }

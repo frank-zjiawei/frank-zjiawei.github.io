@@ -10,6 +10,7 @@ import {
   type PublicationStatus,
 } from '@/content/publications';
 import { useTx } from '@/components/LocaleText';
+import { PaperRequest } from '@/components/PaperRequest';
 
 const STATUS_LABEL_ZH: Record<PublicationStatus, string> = {
   published: '已发表',
@@ -140,10 +141,12 @@ function BookPagePanel({
   pub,
   open,
   onClose,
+  onRequestPdf,
 }: {
   pub: Publication | null;
   open: boolean;
   onClose: () => void;
+  onRequestPdf: (pub: Publication) => void;
 }) {
   const { locale, t } = useTx();
 
@@ -265,15 +268,13 @@ function BookPagePanel({
 
               <div className="mt-7 flex flex-wrap items-center gap-4">
                 {pub.pdf ? (
-                  <a
-                    href={pub.pdf}
-                    target="_blank"
-                    rel="noreferrer"
+                  <button
+                    type="button"
+                    onClick={() => onRequestPdf(pub)}
                     className="inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.18em] text-accent-fg transition-opacity hover:opacity-85"
                   >
-                    {t('Open paper PDF', '打开论文 PDF')}
-                    <span aria-hidden>↗</span>
-                  </a>
+                    {t('Request paper PDF', '申请论文 PDF')}
+                  </button>
                 ) : (
                   <p className="font-mono text-[11px] uppercase tracking-[0.15em] text-fg-faint">
                     {t('Full text not public yet', '全文尚未公开')}
@@ -338,6 +339,7 @@ export function BookShelf() {
   const { locale } = useTx();
   const groups = groupByStatus(publications);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [requestPub, setRequestPub] = useState<Publication | null>(null);
   const selected = publications.find((p) => p.id === selectedId) ?? null;
   const open = selectedId !== null;
 
@@ -403,7 +405,13 @@ export function BookShelf() {
         ))}
       </div>
 
-      <BookPagePanel pub={selected} open={open} onClose={close} />
+      <BookPagePanel
+        pub={selected}
+        open={open}
+        onClose={close}
+        onRequestPdf={setRequestPub}
+      />
+      <PaperRequest pub={requestPub} onClose={() => setRequestPub(null)} />
     </>
   );
 }
