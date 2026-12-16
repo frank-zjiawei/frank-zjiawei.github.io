@@ -17,17 +17,19 @@ const DOWNLOAD_DAYS = 14;
 
 export const PAPER_FILES: Record<
   string,
-  { key: string; title: string }
+  { key: string; title: string; open?: boolean }
 > = {
   '1': {
     key: 'MultiAgent_AVI_ACMMM2026.pdf',
     title:
       'Multi-Agent Collaborative Learning with Multimodal Foundation Models for Cross-Modal AVI Assessment',
+    open: true,
   },
   '2': {
     key: 'ActiveVideoAgent_IVMSP2026.pdf',
     title:
       'ActiveVideoAgent: Agent-Driven Spatio-Temporal Indexing for Long Video Reasoning',
+    open: true,
   },
   '3': {
     key: 'DAS_DualRepresentation_DSIS2026.pdf',
@@ -207,6 +209,7 @@ export async function handlePaperRequest(
   const email = String(body.email || '').trim().toLowerCase().slice(0, 160);
   const note = body.note ? String(body.note).trim().slice(0, 500) : '';
   if (!paper) return json({ ok: false, error: 'unknown_paper' }, cors, 400);
+  if (paper.open) return json({ ok: false, error: 'public_paper' }, cors, 400);
   if (name.length < 2) return json({ ok: false, error: 'bad_name' }, cors, 400);
   if (!validEmail(email)) return json({ ok: false, error: 'bad_email' }, cors, 400);
 

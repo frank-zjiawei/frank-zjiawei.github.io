@@ -267,7 +267,17 @@ function BookPagePanel({
               ) : null}
 
               <div className="mt-7 flex flex-wrap items-center gap-4">
-                {pub.pdf ? (
+                {pub.pdf && pub.status === 'published' ? (
+                  <a
+                    href={pub.pdf}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.18em] text-accent-fg transition-opacity hover:opacity-85"
+                  >
+                    {t('Open paper PDF', '打开论文 PDF')}
+                    <span aria-hidden>↗</span>
+                  </a>
+                ) : pub.pdf ? (
                   <button
                     type="button"
                     onClick={() => onRequestPdf(pub)}
